@@ -87,6 +87,48 @@ static void delay_rough(uint32_t loops)
 }
 
 
+/* ---------- TIM3 update interrupt at 10 kHz ----------------------
+ *   timer clock = 16 MHz / (PSC+1) = 1 MHz
+ *   period      = (ARR+1) ticks    = 100 ticks = 100 us -> 10 kHz
+ * Each wrap sets SR.UIF; with DIER.UIE set that reaches the NVIC as TIM3_IRQn
+ * and the CPU runs TIM3_IRQHandler.  RM0440 §30 (TIM2/3/4/5), §7.4.17 (RCC).
+ */
+static void tim3_init(void)
+{
+    RCC->APB1ENR1 |= RCC_APB1ENR1_TIM3EN;     /* 1. clock the block (bit 1)         */
+    (void)RCC->APB1ENR1;
+
+    TIM3->PSC = 16 - 1;                        /* 2. 1 MHz ticks                     */
+    TIM3->ARR = 100 - 1;                       /* 3. 100 ticks per lap = 10 kHz      */
+
+    TIM3->EGR = TIM_EGR_UG;                    /* 4. load PSC/ARR into live regs     */
+                                               // write 1 to UG (update generation) to make the timer copy the waiting-room values 
+                                               // into the active registers and reset CNT to 0. 
+                                               // This is necessary because the timer hasn't started yet, 
+                                               // so it hasn't wrapped around to trigger an update event on its own.
+                                               
+    TIM3->SR  = 0;                             /* 5. UG set UIF (update interrupt flag); clear it so the     */
+                                               /*    first interrupt is a real wrap  */
+
+    TIM3->DIER |= TIM_DIER_UIE;                /* 6. timer may raise "update" IRQ    */
+    NVIC_SetPriority(TIM3_IRQn, 2);            /* 7. CPU side: priority (0 = highest)*/
+    NVIC_EnableIRQ(TIM3_IRQn);                 /*    CPU side: accept TIM3_IRQn      */
+
+    TIM3->CR1 |= TIM_CR1_CEN;                  /* 8. go                              */
+}
+
+/* Runs every 100 us. The name must match the vector table entry in
+ * startup_stm32g474xx.s; defining it here replaces the weak Default_Handler. */
+void TIM3_IRQHandler(void) 
+{ 
+    // UIF is 1 upon interrupt 
+    TIM3->SR = ~TIM_SR_UIF;   /* acknowledge: write 0 to UIF. Plain '=', not '&=' —
+                                 a read-modify-write could erase another flag that
+                                 set between the read and the write. */
+}
+
+
+
 
 
 int main(void)
@@ -96,6 +138,9 @@ int main(void)
 
     gpio_init();  // PA5 -> TIM2_CH1 (AF1)
     pwm_init();   // TIM2 CH1: 1 kHz, 25 % duty
+    
+    tim3_init();   /* TIM3: 10 kHz update interrupt */
+
 
     uint32_t duty = 0;
     int32_t  step = 10;  // how much to change the duty cycle each time through the loop 10 counts is 1 % of the 1000-count period
@@ -107,6 +152,7 @@ int main(void)
         if (duty >= 1000u || duty == 0u) step = -step; // reverse direction at the ends of the range
         delay_rough(8000);                   /* ~5 ms at 16 MHz, -O0 */ 
     }
+
 
 
 

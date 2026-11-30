@@ -54,3 +54,71 @@ Deviation and cause: +0.2 % → HSI ±1 % tolerance; +0.05 % → 1 µs sample qu
 
 
 
+## 4.1 — TIM3 update interrupt at 10 kHz: verifying the interrupt
+
+**Configuration.** TIM3 on HSI 16 MHz, PSC = 15 (1 MHz ticks), ARR = 99 (100 µs period, 10 kHz).
+UG to load, SR cleared, DIER.UIE set, NVIC priority 2, TIM3_IRQn enabled, CEN.
+Handler `TIM3_IRQHandler` acknowledges with `TIM3->SR = ~TIM_SR_UIF` and nothing else.
+RM0440 §30.5 (TIM2/3/4/5 registers), §7.4.17 (RCC_APB1ENR1), Cortex-M4 NVIC.
+
+### Goal
+
+Wanted to test that the interrupt is working
+
+### Method
+
+Used GDB to set breakpoint on the handler function
+
+    monitor reset halt   (cpu is halted)
+
+    Break TIM3_IRQHandler
+
+    Continue (CPU is released runs program normally)
+
+We see that the CPU halts, which confirms that the interrupt occurred (the CPU will halt upon the first interrupt that occurs and will stop just upon entry of the function) nothing in my code calls this function, so reaching it means the hardware chain delivered it.
+
+    Clock -> counter -> wrap -> UIF -> UIE -> NVIC -> Vector table -> Function (handler I wrote)
+
+### Checking the handler
+
+Then we check that the handler is doing its job by checking UIF
+
+We are checking the value at the address of TIM3->SR which is TIM3's status register which holds the timers interrupt flags
+bit 0 is UIF (Update flag) it is 0 by default but is set to 1 upon counter wrap (UIF would set every 100 µs in our case)
+
+    x/xw 0x40000410 → 0x1F, (SR: UIF )
+
+(upon entry we find that bit 0 is 1 which is expected since every wrap sets the flag to 1)
+
+Then we run next and check again after the handler executes its one line to update the flag
+
+    x/xw 0x40000410 → 0x1F
+
+Upon checking again we find no change UIF is still 1  (bit 0 is 1)
+
+### Debugging
+
+**Hypothesis:** only the CPU is halted, the peripherals are still running, so since TIM3 is still running, every 100us wrap UIF is set to 1, although no additional interrupt occurs because CPU is halted. The NVIC holds one pending request until the CPU resumes.
+
+**Solution:**
+
+Freeze TIM3 when the core halts. The chip has a debug register for exactly this
+
+    set *(unsigned int *)0xE0042008 |= 2        // DBGMCU: freeze TIM3 whenever the core halts
+
+(DBGMCU_APB1FZR1, bit 1 = TIM3 stops while halted; RM0440 §47.16.)
+
+Then redo: continue, hit breakpoint, read 0x1F, next, should read → 0x1E   (bit 0 should be 0)
+
+
+**Result:**
+
+Upon doing this we find UIF to be 0 indicating that the handler is working (executing)
+
+    x/xw 0x40000410 → 0x1E
+
+
+### Prevention
+
+set the relevant DBG_xxx_STOP bits at startup under `#ifdef DEBUG` for any timer whose flags I'll inspect; and treat "value changed while halted" as an instrument effect before suspecting the code.
+
