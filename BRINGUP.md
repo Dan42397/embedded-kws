@@ -122,3 +122,14 @@ Upon doing this we find UIF to be 0 indicating that the handler is working (exec
 
 set the relevant DBG_xxx_STOP bits at startup under `#ifdef DEBUG` for any timer whose flags I'll inspect; and treat "value changed while halted" as an instrument effect before suspecting the code.
 
+
+4.2 / 4.3 
+Measured the pulse of interrupt on the logic analyzer. 
+Pulse duration / interrupt duration was 583ns = 0.58us (micro seconds) which is 0.58% duty (0.58% of the 100us period) (cpu share is 0.58%, cpu spent 0.58% of 100us period inside handler) 
+interrupt interval was 99us 
+Note that  hardware entry/exit of ~1.5 µs is outside the pulse; so ~98 µs of 100us period is true main-loop time 
+
+
+Record it: empty ISR, -O0: 0.58 µs = 0.6 % of the 100 µs period. Plus the caveat: at 24 MS/s one sample is 42 ns, so ±1 sample is ±7 %; 583 could be anywhere from ~540 to ~625. Fine for the table.
+
+99 µs between pulses — the 10 kHz, cross-checked. The 1 % short is the same HSI tolerance you saw on the PWM (your 1.002 kHz was +0.2 %; this reads −1 %, so either the analyzer rounded or the cursors landed a sample off; at 12–24 MS/s it should read 99.8 or so). Not a concern either way.

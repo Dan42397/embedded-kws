@@ -37,6 +37,12 @@ static void gpio_init(void)
     GPIOA->MODER &= ~GPIO_MODER_MODE5_Msk;    // clear PA5's mode bits (reset value 11 = analog; bits 11:10 -> 00)
     GPIOA->MODER |=  GPIO_MODER_MODE5_1;      // set PA5 to alternate-function mode (bit 11 = 1, bit 10 = 0 -> 10)
 
+
+
+    /* PA6 as a plain output: ISR timing marker (step 4.2). RM0440 §9.4.1 */
+    GPIOA->MODER &= ~GPIO_MODER_MODE6_Msk;    /* clear bits 13:12 (11 = analog) */
+    GPIOA->MODER |=  GPIO_MODER_MODE6_0;      /* set to 01 = output */
+
 }
 
 /* TIM2 channel 1 as a PWM source (step 3.2).
@@ -121,10 +127,17 @@ static void tim3_init(void)
  * startup_stm32g474xx.s; defining it here replaces the weak Default_Handler. */
 void TIM3_IRQHandler(void) 
 { 
-    // UIF is 1 upon interrupt 
-    TIM3->SR = ~TIM_SR_UIF;   /* acknowledge: write 0 to UIF. Plain '=', not '&=' —
+     // UIF is 1 upon interrupt 
+
+    GPIOA->BSRR = GPIO_BSRR_BS6;    // 1. PA6 goes high.  "ISR started."
+
+    TIM3->SR = ~TIM_SR_UIF;   /* acknowledge: write 0 to UIF, Clear the wrap flag. Plain '=', not '&=' —
                                  a read-modify-write could erase another flag that
                                  set between the read and the write. */
+
+    GPIOA->BSRR = GPIO_BSRR_BR6;    // 4. PA6 goes low.   "ISR finished."
+                                 
+
 }
 
 
