@@ -123,6 +123,10 @@ static void tim3_init(void)
     TIM3->CR1 |= TIM_CR1_CEN;                  /* 8. go                              */
 }
 
+
+
+
+
 /* Runs every 100 us. The name must match the vector table entry in
  * startup_stm32g474xx.s; defining it here replaces the weak Default_Handler. */
 void TIM3_IRQHandler(void) 
@@ -134,6 +138,9 @@ void TIM3_IRQHandler(void)
     TIM3->SR = ~TIM_SR_UIF;   /* acknowledge: write 0 to UIF, Clear the wrap flag. Plain '=', not '&=' —
                                  a read-modify-write could erase another flag that
                                  set between the read and the write. */
+
+                           
+
 
     GPIOA->BSRR = GPIO_BSRR_BR6;    // 4. PA6 goes low.   "ISR finished."
                                  
