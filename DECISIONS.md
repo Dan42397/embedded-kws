@@ -95,3 +95,30 @@ placeholder; Step 4 replaces it with a timer interrupt.
 
 The PWM frequency could be 400 Hz or 4 kHz and the breath would still be
 one per second, because the breath is set by the loop, not the timer.
+
+
+## ADR-004 — What runs in an ISR, what runs in the loop; NVIC priority plan (Step 4)
+
+**Options.**
+1. Do the work in the ISR. Simple, no shared-data handling. Cost: CPU share
+   scales with the work; 35 % for a small loop; a hard cliff at 100 µs where
+   the system stops rather than slows.
+2. Capture, flag, exit. ISR does only acknowledge + capture + atomic counter;
+   the loop does processing, taking consistent copies under a short critical
+   section. Cost: more loop structure; every guard adds up to its width to ISR
+   latency.
+
+
+rule for how much work an interrupt handler is allowed to do. That's it.
+
+an empty handler is cheap, a small loop in the handler ate 35 % of the CPU, a big one killed the system. 
+
+doing the work in the main loop and copying data out under a guard is about 1 µs of masked interrupts. 
+
+So rule is: handlers stay tiny (acknowledge, count, flag); real work goes in the loop; shared data crosses over via atomics or a short critical section.
+"Handlers do ≤ 5 µs — acknowledge, capture, flag. Everything else in the loop.
+ Reason: 50-loop in the ISR cost 35 %, 2000-loop hung the system; the loop-side guard costs ~1 µs. 
+
+
+
+

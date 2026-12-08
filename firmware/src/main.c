@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "stm32g4xx.h" // device header: ST's chip definitions (RCC, GPIOA, TIM2 struct pointers and bit masks)
+#include "isr.h"       // declares isr_ticks_get() 
 
 
 uint32_t cpp_selftest(void);
@@ -42,6 +43,11 @@ static void gpio_init(void)
     /* PA6 as a plain output: ISR timing marker (step 4.2). RM0440 §9.4.1 */
     GPIOA->MODER &= ~GPIO_MODER_MODE6_Msk;    /* clear bits 13:12 (11 = analog) */
     GPIOA->MODER |=  GPIO_MODER_MODE6_0;      /* set to 01 = output */
+
+
+    /* PA7 as a plain output: critical-section timing marker. */
+    GPIOA->MODER &= ~GPIO_MODER_MODE7_Msk;    // RM0440 §9.4.1 GPIOx_MODER: clear PA7 mode bits
+    GPIOA->MODER |=  GPIO_MODER_MODE7_0;      // RM0440 §9.4.1 GPIOx_MODER: 01 = output
 
 }
 
@@ -87,10 +93,10 @@ static void pwm_init(void)
 //The LED will be on for 25 % of that period, or 250 µs, and off for 750 µs. 
 //If we change the duty cycle every 5 ms, the eye will see a smooth fade in and out.
 // we assume each iteration costs 10 cpu cycles so we would need 8000 iterations to get a 5 ms delay at 16 MHz.
-static void delay_rough(uint32_t loops)
-{
-    for (volatile uint32_t i = 0; i < loops; i++) { }
-}
+//static void delay_rough(uint32_t loops)
+//{
+    //for (volatile uint32_t i = 0; i < loops; i++) { }
+//}
 
 
 /* ---------- TIM3 update interrupt at 10 kHz ----------------------
@@ -127,28 +133,8 @@ static void tim3_init(void)
 
 
 
-/* Runs every 100 us. The name must match the vector table entry in
- * startup_stm32g474xx.s; defining it here replaces the weak Default_Handler. */
-void TIM3_IRQHandler(void) 
-{ 
-     // UIF is 1 upon interrupt 
 
-    GPIOA->BSRR = GPIO_BSRR_BS6;    // 1. PA6 goes high.  "ISR started."
-
-    TIM3->SR = ~TIM_SR_UIF;   /* acknowledge: write 0 to UIF, Clear the wrap flag. Plain '=', not '&=' —
-                                 a read-modify-write could erase another flag that
-                                 set between the read and the write. */
-
-                           
-
-
-    GPIOA->BSRR = GPIO_BSRR_BR6;    // 4. PA6 goes low.   "ISR finished."
-                                 
-
-}
-
-
-
+static Sample dbg;       
 
 
 int main(void)
@@ -162,17 +148,23 @@ int main(void)
     tim3_init();   /* TIM3: 10 kHz update interrupt */
 
 
-    uint32_t duty = 0;
+    uint32_t duty = 1;
     int32_t  step = 10;  // how much to change the duty cycle each time through the loop 10 counts is 1 % of the 1000-count period
 
-    while (1) {
-        /* nothing: the timer runs on its own */
-        TIM2->CCR1 = duty;
-        duty += step;
-        if (duty >= 1000u || duty == 0u) step = -step; // reverse direction at the ends of the range
-        delay_rough(8000);                   /* ~5 ms at 16 MHz, -O0 */ 
-    }
 
+    uint32_t last = isr_ticks_get();  /* replaces delay_rough(8000) with timer ticks */
+    while (1) {
+        uint32_t now = isr_ticks_get();
+        if (now - last >= 50) {     /* ~5 ms at 16 MHz, -O0 */  /* 50 ticks x 100 us = 5 ms */
+            last = now;
+            TIM2->CCR1 = duty;
+            duty += step;
+            if (duty >= 999u || duty <=1u) step = -step; // reverse direction at the ends of the range
+        }
+        if (now % 1000 == 0) {         /* every 100 ms */
+            isr_sample_get(&dbg);      /* consistent 3-word copy, interrupts masked inside */
+        }
+    }
 
 
 
